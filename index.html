@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Private chat</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<!-- Moving to your own relay on the Pi? Change https://ntfy.sh here AND in RELAY at the start of the script. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://ntfy.sh; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23d9372b'/%3E%3Cpath d='M16 7a5 5 0 0 1 2.700 9.200L20.500 25h-9l1.800-8.800A5 5 0 0 1 16 7Z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10182b);--ink:light-dark(#13203d,#eaf0ff);--soft:light-dark(#53617f,#a9b7d6);--field:light-dark(#2457bd,#1b3f8c);--mine:light-dark(#2457bd,#2f62c8);--theirs:light-dark(#e8effc,#1f2b49);--line:light-dark(#c4d1ea,#33436b);--red:light-dark(#cf2a1f,#ff6a5c)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;overflow-x:clip}
+h1{margin:0;font-size:clamp(32px,6vw,48px);line-height:1.05;letter-spacing:-.02em}
+p{margin:0}[hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:46px;padding:0 16px;border-radius:8px;border:1.5px solid var(--line);background:transparent;cursor:pointer;font-weight:600}
+button.main{background:var(--field);border-color:var(--field);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.soft{color:var(--soft)}
+#cover{min-height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#art{background:var(--field);display:block;width:100%;height:100%;min-height:220px}
+#side{padding:clamp(24px,5vw,64px);max-width:620px;align-self:center;display:grid;gap:18px}
+#link{width:100%;height:50px;padding:0 14px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font:14px ui-monospace,Menlo,Consolas,monospace}
+#side ul{margin:0;padding-left:20px;display:grid;gap:8px;font-size:15px}
+@media(max-width:760px){#cover{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}#art{height:34vh;max-height:290px}#side{align-self:start;margin:0 auto;width:100%}}
+#chat{height:100%;display:flex;flex-direction:column}
+#chat header,#log,#send,#warn,#ask{padding-inline:max(16px,calc(50% - 440px))}
+#chat header{background:var(--field);color:#fff;padding-block:10px;display:flex;gap:10px;align-items:center}
+#chat header #hd{flex:1;min-width:0}
+#here{display:flex;align-items:center;gap:4px}
+.pin{width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 2px var(--field)}
+.pin+.pin{margin-left:-7px}
+#here .cnt{font-weight:700;font-size:15px;margin-left:5px}
+#state{font-weight:700}
+#check{font-size:14px}
+#chat header button{border-color:#ffffff88}
+#warn{background:var(--red);color:light-dark(#fff,#10182b);font-weight:600;padding-block:9px}
+#ask{background:var(--theirs);padding-block:12px;display:grid;gap:10px}
+#log{flex:1;overflow-y:auto;padding-block:18px;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain}
+#empty{margin:auto;max-width:380px;text-align:center;color:var(--soft)}
+#empty b{color:var(--ink);display:block;font-size:19px;margin-bottom:6px}
+.msg{display:flex;gap:8px;align-items:flex-end;max-width:min(84%,580px);align-self:flex-start}
+.msg.me{align-self:flex-end;flex-direction:row-reverse}
+.dot{width:28px;height:28px;border-radius:50%;flex:none}
+.bub{min-width:0;display:flex;flex-direction:column}
+.msg.me .bub{align-items:flex-end}
+.bub p{margin:0;background:var(--theirs);padding:9px 14px;border-radius:4px 16px 16px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me .bub p{background:var(--mine);color:#fff;border-radius:16px 4px 16px 16px}
+.bub small{font-size:13px;color:var(--soft);margin:2px 6px 0}
+.msg button{min-height:44px;color:var(--red);border-color:var(--red);margin-top:4px}
+.note{align-self:center;font-size:14px;color:var(--soft);text-align:center}
+#send{display:flex;gap:10px;align-items:flex-end;padding-block:10px 14px;border-top:1.5px solid var(--line)}
+#text{flex:1;resize:none;height:48px;max-height:140px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg)}
+#send button{height:48px}
+.away #log,.away #text{visibility:hidden}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<main id="cover">
+<svg id="art" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs><pattern id="tint" width="16" height="12" patternUnits="userSpaceOnUse"><path d="M0 3q4-4 8 0t8 0M0 9q4 4 8 0t8 0" fill="none" stroke="#fff" stroke-opacity=".26" stroke-width="1.6"/></pattern><clipPath id="flap"><path d="M70 270 300 78 530 270Z"/></clipPath></defs>
+<rect width="600" height="600" fill="url(#tint)"/><path d="M82 286h460v250H82z" fill="#0b2458" opacity=".35"/><path d="M70 270 300 78 530 270Z" fill="#f7faff"/>
+<g clip-path="url(#flap)"><path d="M96 270 300 100 504 270Z" fill="#2457bd"/><path d="M96 270 300 100 504 270Z" fill="url(#tint)"/></g>
+<path d="M118 176h364v240H118z" fill="#fff"/><path d="M430 176h52v240h-52z" fill="#dfe8f8"/>
+<g fill="#13203d"><rect x="146" y="202" width="120" height="13" rx="3"/><rect x="276" y="202" width="66" height="13" rx="3"/><rect x="352" y="202" width="58" height="13" rx="3"/><rect x="146" y="228" width="58" height="13" rx="3"/><rect x="214" y="228" width="150" height="13" rx="3"/><rect x="146" y="254" width="196" height="13" rx="3"/></g>
+<path d="M70 270 300 424 530 270V524H70Z" fill="#f7faff"/><path d="M530 270 300 424 530 524Z" fill="#d8e3f7"/><path d="M70 524 300 372 530 524Z" fill="#eaf1fd"/><path d="M70 524 300 372 530 524" fill="none" stroke="#b9c9e8" stroke-width="3"/>
+<circle cx="306" cy="402" r="52" fill="#0b2458" opacity=".22"/><circle cx="300" cy="394" r="52" fill="#d9372b"/><path d="M300 342a52 52 0 0 1 0 104 62 62 0 0 0 0-104Z" fill="#b3271d"/><circle cx="300" cy="394" r="37" fill="none" stroke="#ff8a7d" stroke-width="3"/><path d="M300 372a13 13 0 0 1 7 24l5 20h-24l5-20a13 13 0 0 1 7-24Z" fill="#fff"/></svg>
+<div id="side">
+<div><h1 id="title">Private chat</h1><p class="soft" id="lead" style="margin-top:8px">A chat for two. Make a link, put it on an NFC card, and anyone who taps the card can join. Messages are destroyed when you both leave.</p></div>
+<div id="maker" style="display:grid;gap:12px">
+<button class="main" id="make">Make a new card link</button>
+<div id="made" style="display:grid;gap:12px" hidden>
+<label for="link"><b>Card link</b></label><input id="link" readonly>
+<div class="row"><button id="copy">Copy link</button><button id="nfc" hidden>Write to card</button><button id="lock" hidden>Lock card</button><button id="enter">Open this chat</button></div>
+<p class="soft" id="tip" role="status">Put the same link on both people's cards. Copy it now: this page won't show it again.</p></div>
+<ul class="soft"><li>The key is inside the link. Whoever has the card, or a copy of it, can join.</li><li>Lost a card? Make a new link and stop using the old one.</li><li>Never post the full link on GitHub or anywhere public.</li></ul></div>
+<div id="ended" class="row" hidden><button class="main" id="again">Join again</button></div>
+</div>
+</main>
+
+<section id="chat" hidden aria-label="Chat">
+<header><div id="hd"><p id="state" role="status">Connecting…</p><p id="check"></p></div><div id="here" aria-live="polite"></div><button id="leave">Leave</button></header>
+<p id="warn" role="alert" hidden></p>
+<div id="ask" hidden><p><b>Someone just joined.</b> Show them the earlier messages? Only say yes if you know who it is.</p><div class="row"><button class="main" id="yes">Show them</button><button id="no">Keep them hidden</button></div></div>
+<div id="log" role="log" aria-live="polite" tabindex="0"><p id="empty"><b id="emptyT">Waiting for the other person</b><span id="emptyB">Keep this page open. They join by tapping the card.</span></p></div>
+<form id="send"><textarea id="text" rows="1" maxlength="700" aria-label="Message" placeholder="Write a message" disabled></textarea><button class="main" id="go" disabled>Send</button></form>
+</section>
+
+<script>
+'use strict';
+/* ================= SETTINGS ================= */
+const RELAY='https://ntfy.sh';   // passes scrambled text between the two phones. Later: your Pi's https address
+const AWAY_MIN=5;                // minutes with the page in the background before it counts as leaving
+
+/* ================= HELPERS ================= */
+const $=i=>document.getElementById(i),te=new TextEncoder(),td=new TextDecoder(),C=()=>crypto.subtle;
+const b64=u=>{let s='';for(const x of new Uint8Array(u))s+=String.fromCharCode(x);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const rnd=n=>b64(crypto.getRandomValues(new Uint8Array(n)));
+const hue=str=>{let h=5381;for(let i=0;i<str.length;i++)h=(h*33+str.charCodeAt(i))>>>0;return h%360};
+const paint=str=>'hsl('+hue(str)+' 62% 50%)';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const isStr=(s,n)=>typeof s==='string'&&s.length>0&&s.length<=n;
+
+/* ================= ENCRYPTION =================
+   card key (in the link) -> room address, control key, mixing secret
+   each page also makes a one-time ECDH key pair that never leaves memory.
+   message keys = one-time shared secret + mixing secret, so once both pages
+   close, recorded traffic can't be opened, even with the card. */
+const hkdf=(salt,info)=>({name:'HKDF',hash:'SHA-256',salt,info:te.encode('private-chat/v1/'+info)});
+const importHk=raw=>C().importKey('raw',raw,'HKDF',false,['deriveBits','deriveKey']);
+const aes=(hk,salt,info)=>C().deriveKey(hkdf(salt,info),hk,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+async function seal(key,obj,tag){
+  const raw=te.encode(JSON.stringify(obj)),pad=new Uint8Array(Math.ceil(raw.length/128)*128).fill(32);pad.set(raw); // hides exact length
+  const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await C().encrypt({name:'AES-GCM',iv,additionalData:te.encode(tag)},key,pad));
+  const out=new Uint8Array(12+ct.length);out.set(iv);out.set(ct,12);return tag+'.'+b64(out);
+}
+async function unseal(key,str,tag){
+  try{const u=un64(str.slice(2));return JSON.parse(td.decode(await C().decrypt({name:'AES-GCM',iv:u.subarray(0,12),additionalData:te.encode(tag)},key,u.subarray(12))))}
+  catch{return null}
+}
+
+/* ================= SESSION ================= */
+let S=null;
+const live=s=>S===s&&s;
+const url=s=>RELAY+'/'+s.topic+'?cache=no&firebase=no'; // cache=no: relay passes it on and keeps no copy
+
+async function start(code){
+  const s=S={sid:rnd(12),msgs:[],ids:new Set(),peer:null,up:false,tx:Promise.resolve(),rx:Promise.resolve(),tries:0,timers:new Set(),beat:Date.now(),hid:0};
+  screen('chat');status();
+  try{
+    const hk=await importHk(un64(code)),none=new Uint8Array(32);
+    s.topic='pc'+b64(await C().deriveBits(hkdf(none,'room'),hk,192));
+    s.ctrl=await aes(hk,none,'control');
+    s.mix=new Uint8Array(await C().deriveBits(hkdf(none,'mix'),hk,256));
+    s.kp=await C().generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
+    s.pub=b64(await C().exportKey('raw',s.kp.publicKey));s.color=paint(s.pub);
+  }catch{if(live(s)){wipe();cover('This card link is damaged','Ask for a new card, or make a new link.',false)}return}
+  if(!live(s))return;
+  // Tapping the card twice opens two tabs: the newest one takes over.
+  if('BroadcastChannel' in window){
+    s.bc=new BroadcastChannel(s.topic);
+    s.bc.onmessage=e=>{if(live(s)&&e.data!==s.sid){leave();cover('Moved to another tab','This chat is open in a newer tab on this device.',false)}};
+    s.bc.postMessage(s.sid);await wait(400);if(!live(s))return;
+  }
+  s.dog=setInterval(()=>{if(s.up&&Date.now()-s.beat>100000)connect(s)},10000);
+  connect(s);
+}
+function later(s,ms,f){const t=setTimeout(()=>{s.timers.delete(t);if(live(s))f()},ms);s.timers.add(t);return t}
+function cancel(s,t){clearTimeout(t);s.timers.delete(t)}
+
+/* ---- connection to the relay ---- */
+function connect(s){
+  if(s.es)s.es.close();cancel(s,s.retry);s.up=false;status();
+  const es=s.es=new EventSource(RELAY+'/'+s.topic+'/sse');let said=false;
+  const ready=()=>{if(said||!live(s)||s.es!==es)return;said=true;s.up=true;s.tries=0;s.beat=Date.now();warn('');status();s.peer&&!s.peer.gone?need(s):hi(s)};
+  es.addEventListener('open',e=>{s.beat=Date.now();e.data?ready():later(s,2500,ready)});
+  es.addEventListener('keepalive',()=>{s.beat=Date.now()});
+  es.onmessage=e=>{
+    s.beat=Date.now();let m;try{m=JSON.parse(e.data).message}catch{return}
+    if(isStr(m,4096))s.rx=s.rx.then(()=>live(s)&&handle(s,m)).catch(()=>{});
+  };
+  es.onerror=()=>{if(!live(s)||s.es!==es)return;es.close();s.up=false;status();s.retry=later(s,Math.min(15000,1000*2**s.tries++)+Math.random()*500,()=>connect(s))};
+}
+async function tryPost(s,env){ // fire-and-forget publish (no-cors: the browser sends it even if the relay's reply carries no CORS header); a few retries on a real network drop
+  for(let i=0;i<4;i++){
+    if(!live(s))return;
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);
+    try{await fetch(url(s),{method:'POST',mode:'no-cors',cache:'no-store',credentials:'omit',body:env,signal:c.signal});return}
+    catch(e){if(i===3)throw e;await wait(700*(i+1))}
+    finally{clearTimeout(t)}
+  }
+}
+function post(s,env){ // one at a time, in order
+  const p=s.tx.then(()=>live(s)?tryPost(s,env):undefined);
+  s.tx=p.catch(()=>{});return p;
+}
+const whine=(s,e)=>{if(live(s)&&(!e||e.name!=='AbortError'))warn('Having trouble reaching the relay. Still trying \u2014 if it sticks, check your connection or the relay address.')};
+const hi=(s,to)=>seal(s.ctrl,{t:'hi',s:s.sid,p:s.pub,to},'c').then(e=>post(s,e)).catch(e=>whine(s,e));
+const data=(s,o)=>{const p=s.peer;return seal(p.tx,o,'d').then(e=>post(s,e))};
+const quiet=(s,o)=>data(s,o).catch(e=>whine(s,e));
+
+/* ---- what arrives ---- */
+async function handle(s,str){
+  if(str.startsWith('c.')){
+    const o=await unseal(s.ctrl,str,'c');
+    if(!live(s)||!o||!isStr(o.s,40)||o.s===s.sid||(o.to&&o.to!==s.sid))return;
+    if(o.t==='full'&&o.to&&(!s.peer||s.peer.gone)){s.full=true;status()}
+    if(o.t==='hi'&&isStr(o.p,120))await met(s,o);
+  }else if(str.startsWith('d.')&&s.peer){
+    const p=s.peer,o=await unseal(p.rx,str,'d');
+    if(!live(s)||!o||s.peer!==p)return;
+    s.asked=false;cancel(s,s.askT);
+    if(s.knock&&o.k!=='bye'){const k=s.knock;s.knock=null;cancel(s,s.knockT);seal(s.ctrl,{t:'full',s:s.sid,to:k.s},'c').then(e=>post(s,e)).catch(()=>{})}
+    if(o.k==='bye'){
+      p.gone=true;const k=s.knock;s.knock=null;cancel(s,s.knockT);
+      if(k)return admit(s,k);
+      note('They left. These messages disappear when you leave too.');status();return;
+    }
+    if(p.gone||p.quiet){p.gone=p.quiet=false}
+    if(o.k==='m')got(s,p,[o.q,o.i,o.t,o.x]);
+    if(o.k==='sync'&&Array.isArray(o.a))o.a.forEach(a=>Array.isArray(a)&&got(s,p,a));
+    if(o.k==='need')resend(s,p,Number(o.h)||0);
+    if(o.k==='ping')quiet(s,{k:'pong'});
+    if(o.k==='old'&&Array.isArray(o.a))older(s,o.a);
+    status();
+  }
+}
+async function met(s,o){
+  const p=s.peer;
+  if(p&&p.sid===o.s&&p.pub===o.p){p.gone=p.quiet=false;status();if(!o.to)await hi(s,o.s);if(s.asked){s.asked=false;need(s)}return}
+  if(s.full&&!o.to)return;
+  if(p&&!p.gone){ // a third person, or the other person on a fresh page: is the first one still there?
+    if(o.to||s.knock)return;
+    s.knock=o;quiet(s,{k:'ping'});
+    s.knockT=later(s,5000,()=>{const k=s.knock;s.knock=null;if(k)s.rx=s.rx.then(()=>live(s)&&admit(s,k)).catch(()=>{})});
+    return;
+  }
+  await admit(s,o);
+}
+async function admit(s,o){
+  let p;
+  try{
+    const pub=await C().importKey('raw',un64(o.p),{name:'ECDH',namedCurve:'P-256'},false,[]);
+    const hk=await importHk(await C().deriveBits({name:'ECDH',public:pub},s.kp.privateKey,256));
+    const both=[s.pub,o.p].sort().join('|');
+    p={sid:o.s,pub:o.p,out:[],seq:0,got:new Set(),high:0,tx:await aes(hk,s.mix,both+'|from '+s.sid),rx:await aes(hk,s.mix,both+'|from '+o.s)};p.color=paint(p.pub);
+    p.check=String(new DataView(await C().deriveBits(hkdf(s.mix,both+'|check'),hk,32)).getUint32(0)%1000000).padStart(6,'0').replace(/(...)/,'$1 ');
+    p.bye=await seal(p.tx,{k:'bye'},'d');
+  }catch{return}
+  if(!live(s))return;
+  s.peer=p;s.full=false;s.asked=false;warn('');
+  if(!o.to)await hi(s,o.s);
+  if(!live(s))return;
+  $('ask').hidden=!s.msgs.length;
+  if(s.msgs.length)note('Someone joined.');
+  status();$('text').focus();
+}
+
+/* ---- keeping both pages in step, since the relay stores nothing ---- */
+function got(s,p,[q,i,t,x]){
+  if(!Number.isInteger(q)||q<1||q>1e6||p.got.has(q)||!isStr(i,40)||!isStr(x,700))return;
+  p.got.add(q);while(p.got.has(p.high+1))p.high++;
+  if(!s.ids.has(i)){s.ids.add(i);const m={i,me:false,t:+t||Date.now(),x,q,p};s.msgs.push(m);show(s,m);if(document.hidden)document.title='New message'}
+  if(p.got.size>p.high&&!s.gap)s.gap=later(s,1500,()=>{s.gap=null;if(s.peer===p&&p.got.size>p.high)need(s)});
+}
+function need(s){
+  s.asked=true;quiet(s,{k:'need',h:s.peer.high});cancel(s,s.askT);
+  s.askT=later(s,6000,()=>{if(s.asked&&s.peer){s.peer.quiet=true;status();hi(s)}});
+}
+function chunks(rows){
+  const out=[[]];let n=0;
+  for(const r of rows){const z=te.encode(JSON.stringify(r)).length+1;if(n+z>2500&&n){out.push([]);n=0}out.at(-1).push(r);n+=z}
+  return out;
+}
+function resend(s,p,h){
+  const miss=p.out.filter(m=>m.q>h);
+  for(const c of chunks(miss.map(m=>[m.q,m.i,m.t,m.x])))data(s,{k:'sync',a:c}).then(()=>c.forEach(r=>{const m=miss.find(y=>y.q===r[0]);if(m)mark(m,'')})).catch(e=>whine(s,e));
+}
+function older(s,a){
+  const add=a.filter(r=>Array.isArray(r)&&isStr(r[0],40)&&isStr(r[3],700)&&!s.ids.has(r[0])).map(r=>({i:r[0],me:!r[1],t:+r[2]||0,x:r[3],old:true}));
+  for(const m of add){s.ids.add(m.i);s.msgs.push(m);show(s,m)}
+  s.msgs.sort((x,y)=>(y.old?1:0)-(x.old?1:0)||(x.old&&y.old?x.t-y.t:0));
+}
+$('yes').onclick=()=>{const s=S;$('ask').hidden=true;if(s&&s.peer)for(const c of chunks(s.msgs.filter(m=>m.p!==s.peer).map(m=>[m.i,m.me?1:0,m.t,m.x])))quiet(s,{k:'old',a:c})};
+$('no').onclick=()=>{$('ask').hidden=true};
+
+/* ================= SCREEN ================= */
+function screen(n){$('chat').hidden=n!=='chat';$('cover').hidden=n==='chat'}
+function warn(t){$('warn').textContent=t;$('warn').hidden=!t}
+function status(){
+  const s=S;if(!s)return;const p=s.peer,on=!!p&&!p.gone;
+  $('state').textContent=!s.up?'Connecting…':s.full?'Chat is full':!p?'Waiting for the other person':p.gone?'They left':p.quiet?'They\'re not answering':'You\'re both here';
+  $('check').textContent=on?'Check number '+p.check:'';
+  $('emptyT').textContent=s.full?'Two people are already here':on?'You\'re both here':'Waiting for the other person';
+  $('emptyB').textContent=s.full?'This chat only holds two. Leave, then tap the card again once someone has left.':on?'If both phones show the same check number, no one is in between.':'Keep this page open. They join by tapping the card.';
+  $('text').disabled=$('go').disabled=!on;$('text').placeholder=on?'Write a message':p&&p.gone?'They left the chat':'Waiting for them to join';
+  const peo=on?[s.color,p.color]:[s.color],h=$('here');h.textContent='';
+  if(s.color){for(const c of peo){const x=document.createElement('span');x.className='pin';x.style.background=c;h.append(x)}
+    const n=document.createElement('span');n.className='cnt';n.textContent=peo.length;h.append(n);
+    h.setAttribute('aria-label',peo.length+(peo.length>1?' people here':' person here'))}
+}
+function place(el,before){const l=$('log'),low=l.scrollHeight-l.scrollTop-l.clientHeight<90;$('empty').hidden=true;l.insertBefore(el,before||null);if(low||el.classList.contains('me'))l.scrollTop=l.scrollHeight}
+function note(t){const p=document.createElement('p');p.className='note';p.textContent=t;place(p)}
+function show(s,m){
+  const d=document.createElement('div'),av=document.createElement('span'),col=document.createElement('div'),b=document.createElement('p'),w=document.createElement('small');
+  d.className='msg'+(m.me?' me':'');
+  av.className='dot';av.style.background=m.me?s.color:(m.p&&m.p.color)||(s.peer&&s.peer.color)||'#8a94a6';
+  col.className='bub';b.textContent=m.x;w.textContent=new Date(m.t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  col.append(b,w);d.append(av,col);d.m=m;m.el=d;m.bub=col;
+  const kids=[...$('log').children].filter(k=>k.id!=='empty');
+  place(d,m.old?kids.find(k=>!k.m||!k.m.old||k.m.t>m.t):m.me?null:kids.find(k=>k.m&&!k.m.me&&k.m.p===m.p&&k.m.q>m.q)); // late arrivals go back in order
+}
+function mark(m,t){
+  if(!m.el)return;const old=m.el.querySelector('button');if(old)old.remove();
+  if(t){const n=document.createElement('button');n.type='button';n.textContent=t;n.onclick=()=>push(S,m);(m.bub||m.el).append(n)}
+}
+function push(s,m){mark(m,'');if(!s||s.peer!==m.p)return;data(s,{k:'m',q:m.q,i:m.i,t:m.t,x:m.x}).catch(e=>{if(live(s)){whine(s,e);mark(m,'Not sent. Try again')}})}
+$('send').onsubmit=e=>{
+  e.preventDefault();const s=S,x=$('text').value.replace(/[\u0000-\u0009\u000b-\u001f]/g,' ').trim();
+  if(!x||!s||!s.peer||s.peer.gone)return;
+  const p=s.peer,m={i:rnd(9),me:true,t:Date.now(),x,q:++p.seq,p};
+  p.out.push(m);s.msgs.push(m);s.ids.add(m.i);$('text').value='';$('text').style.height='';$('text').focus();warn('');show(s,m);push(s,m);
+};
+$('text').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('send').requestSubmit()}};
+$('text').oninput=e=>{const t=e.target;t.style.height='';t.style.height=Math.max(48,Math.min(140,t.scrollHeight+3))+'px'};
+
+/* ================= SELF-DESTRUCT ================= */
+function wipe(){
+  const s=S;S=null;if(s){clearInterval(s.dog);s.timers.forEach(clearTimeout);if(s.es)s.es.close();if(s.bc)s.bc.close();
+    for(const m of s.msgs){m.x='';m.el=null}s.msgs.length=0;s.ids.clear();s.peer=s.kp=s.ctrl=s.mix=null}
+  for(const k of[...$('log').children])if(k.id!=='empty')k.remove();
+  $('empty').hidden=false;$('text').value='';$('ask').hidden=true;warn('');document.title='Private chat';
+}
+function leave(){const s=S;if(s&&s.peer&&!s.peer.gone)navigator.sendBeacon(url(s),s.peer.bye);wipe()}
+function forget(){try{sessionStorage.removeItem('card')}catch{}}
+function cover(t,l,again){screen('cover');$('title').textContent=t;$('lead').textContent=l;$('maker').hidden=true;$('ended').hidden=!again}
+$('leave').onclick=()=>{leave();forget();cover('Messages destroyed','They\'re gone from this phone. If the other person is still on the page, theirs go when they leave too. Tap the card to chat again.',false)};
+function timeout(){if(!S)return;leave();cover('You were away','Messages were cleared from this phone because the page was in the background for '+AWAY_MIN+' minutes.',true)}
+let awayT;
+document.addEventListener('visibilitychange',()=>{
+  document.body.classList.toggle('away',document.hidden);clearTimeout(awayT);const s=S;if(!s)return;
+  if(document.hidden){s.hid=Date.now();awayT=setTimeout(timeout,AWAY_MIN*60000)}
+  else{document.title='Private chat';const gone=Date.now()-s.hid;if(s.hid&&gone>AWAY_MIN*60000)timeout();else if(s.hid&&gone>3000&&s.topic&&s.pub)connect(s)}
+});
+addEventListener('pagehide',()=>{if(S)leave()});
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+
+/* ================= CARD LINK ================= */
+const good=c=>/^[A-Za-z0-9_-]{43}$/.test(c);
+$('make').onclick=()=>{$('link').value=location.origin+location.pathname+'#'+rnd(32);$('made').hidden=false;$('make').textContent='Make a different link';$('make').className='';
+  const n='NDEFReader' in window;$('nfc').hidden=!n;$('lock').hidden=!(n&&'makeReadOnly' in NDEFReader.prototype)};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('link').value);$('tip').textContent='Copied.'}catch{$('link').select();$('tip').textContent='Copy the selected link.'}};
+$('nfc').onclick=async()=>{$('tip').textContent='Hold the card against the back of your phone…';
+  try{await new NDEFReader().write({records:[{recordType:'url',data:$('link').value}]});$('tip').textContent='Written. Tap the card to test it before you lock it.'}
+  catch(e){$('tip').textContent='That didn\'t work. Check that NFC is on and the card is writable. ('+e.name+')'}};
+$('lock').onclick=async()=>{if(!confirm('Lock the next card you tap? It can never be changed again.'))return;$('tip').textContent='Hold the card against the back of your phone…';
+  try{await new NDEFReader().makeReadOnly();$('tip').textContent='Locked. No one can rewrite this card.'}catch(e){$('tip').textContent='The card was not locked. ('+e.name+')'}};
+$('enter').onclick=()=>enter($('link').value.split('#')[1]);
+$('again').onclick=()=>{let c='';try{c=sessionStorage.getItem('card')||''}catch{}good(c)?start(c):cover('Tap the card again','This tab no longer has the key.',false)};
+
+function enter(c){
+  // Keep the key for this tab only (so a refresh works) and take it out of the address bar.
+  try{sessionStorage.setItem('card',c)}catch{}
+  history.replaceState(null,'',location.pathname);start(c);
+}
+function boot(){
+  const h=location.hash.slice(1);let c='';try{c=sessionStorage.getItem('card')||''}catch{}
+  if(top!==self)return cover('Open this page on its own','It won\'t run inside another site.',false);
+  if(!window.crypto||!crypto.subtle)return cover('This page needs https','Encryption only works on a secure (https) address.',false);
+  if(h){if(good(h))enter(h);else cover('This card link is damaged','Part of the link is missing. Ask for a new card.',false)}
+  else if(good(c))start(c);
+}
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(good(h)){leave();enter(h)}});
+boot();
+</script>
+</body>
+</html>
